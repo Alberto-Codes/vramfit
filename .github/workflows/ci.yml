@@ -145,3 +145,6 @@ jobs:
       - uses: Alberto-Codes/docvet@257310e5edc8249629d388d879a5afde602f02ca  # v1
         with:
           checks: "all"
+          # Match uv.lock. The action otherwise installs the latest docvet,
+          # and 3.x fails the run when griffe is gated but not installed.
+          docvet-version: "1.15.2"
