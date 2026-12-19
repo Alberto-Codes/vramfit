@@ -100,7 +100,7 @@ Issues = "https://github.com/Alberto-Codes/vramfit/issues"
 Changelog = "https://github.com/Alberto-Codes/vramfit/blob/main/CHANGELOG.md"
 
 [build-system]
-requires = ["uv_build>=0.13.6,<0.15.0"]
+requires = ["uv_build>=0.11.20,<0.15.0"]
 build-backend = "uv_build"
 
 # --------------------------------------------------------------------------- #
