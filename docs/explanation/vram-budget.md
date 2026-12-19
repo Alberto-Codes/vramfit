@@ -43,8 +43,8 @@ Each attention layer prices its own cache (`KVLayer`, #421). Per layer
 and sequence:
 
 ```
-element_bytes  = the first kv_tensors of (key_bytes, value_bytes), summed
-layer_kv_bytes = n_kv_heads × head_dim × element_bytes × cached_tokens
+head_bytes     = sum of the allocated key and value rows for one head and token
+layer_kv_bytes = n_kv_heads × head_bytes × cached_tokens
 ```
 
 Three mechanisms decide `cached_tokens`, and one constant decides
@@ -58,7 +58,7 @@ which caches the layer pays for:
 - A **shared-KV** layer reuses an earlier layer's cache and allocates
   nothing (`num_kv_shared_layers`).
 - `kv_tensors` is 2: the runtime allocates a K and a V cache for every
-  layer, so `element_bytes` is the whole pair. A value of 1 prices the
+  layer, so `head_bytes` is the whole pair. A value of 1 prices the
   key cache alone. The field admits 1 or 2 and `KVLayer` refuses
   anything else, because a silent prefix would under-price the cache.
   Where the model declares `attention_k_eq_v` the runtime fills V with
@@ -71,16 +71,12 @@ layers' saturated bytes per sequence). For a uniform full-attention
 stack the pool is zero and the formula collapses to one product:
 
 ```
-kv_growth_bytes_per_token = n_attention_layers × n_kv_heads × head_dim × element_bytes
+kv_growth_bytes_per_token = n_attention_layers × n_kv_heads × head_bytes
 ```
 
-Multiply by context length × concurrent sequences. A matched pair
-reduces the last term to `2 × bytes_per_elem`, which is the familiar
-shortcut — it holds only while the key and the value cache share a
-dtype. Grouped-query attention (small `n_kv_heads`) is what makes long
-context affordable, and an fp8 pair halves the term again. This is why
-the budget must be planned *jointly*: every GiB saved on weights is
-context length gained.
+Multiply by context length and concurrent sequences. A matched pair
+costs twice one row. Grouped-query attention reduces the number of
+rows by reducing `n_kv_heads`.
 
 ### The two caches carry their own dtypes
 
@@ -89,22 +85,41 @@ The key cache and the value cache are priced as a **KV dtype pair**
 budget with one shared dtype cannot describe an asymmetric cache at
 all. `--kv-dtype` names the key dtype and prices the value cache at it
 too, which is the symmetric reading the budget has always had.
-`--kv-value-dtype` splits the pair. Half the pair at half the width
-costs three quarters of the symmetric total, not half.
+`--kv-value-dtype` splits the pair. With fp16 keys, fp8 values
+reduce the symmetric fp16 price by one quarter.
 
-Two limits are deliberate, and both are conditions rather than
-silences:
+The pair is run-wide. A per-layer assignment waits until a ruled
+runtime accepts one (#424).
 
-- **The pair is run-wide, not per-layer.** A per-layer KV type map is
-  parked until a ruled runtime accepts per-layer KV types. No runtime
-  reads such a map today, so the map would emit an output nothing can
-  consume. The trigger is the condition to build it, not a date.
-- **The dtype table holds whole-byte element widths**, so it names no
-  block-quantized cache type. llama.cpp's `q8_0` (8.5 bits/element)
-  and `q4_0` (4.5 bits/element) cannot be priced until the table
-  carries sub-byte widths (#575). So the pair the runtime serves most
-  often — an 8-bit key cache beside a 4-bit value cache — stays out of
-  reach. The pair above splits the *mechanism*, not yet those types.
+### Block storage ruling, 2026-12-18
+
+The [#575 ruling](https://github.com/Alberto-Codes/vramfit/issues/575)
+prices integer bytes per storage block. Use these
+[GGML layouts](https://github.com/ggml-org/llama.cpp/blob/v1.2.0/ggml/src/ggml-common.h#L196-L259).
+
+| Dtype | Elements per block | Bytes per block | Bytes per 128-element head |
+|---|---:|---:|---:|
+| fp16, bf16 | 1 | 2 | 256 |
+| fp8 | 1 | 1 | 128 |
+| q8_0 | 32 | 34 | 136 |
+| q4_0 | 32 | 18 | 72 |
+
+Price each allocated row independently. Divide its head width by the
+block length and multiply by the block bytes. Each quantized block
+includes a two-byte scale. Reject a remainder, even if adjacent heads
+would complete the block. This matches the
+[head-width check](https://github.com/ggml-org/llama.cpp/blob/v1.2.0/src/llama-context.cpp#L4810-L4842).
+Shared layers allocate no rows. A key-only layer pays for K alone.
+Apply window limits per layer and multiply by the sequence count.
+Capacity uses this same cost. Only complete tokens and sequences fit.
+
+These are payload estimates. They exclude page alignment, runtime
+workspace beyond the supplied allowance and kernel availability.
+The window estimate assumes a 512-token microbatch (#433).
+llama.cpp requires Flash Attention for quantized V. Check the compiled
+pair, effective cache types, placement and context before claiming a fit.
+Disable automatic fitting during measurement. The `fp8` price alone
+says nothing about the runtime's scale policy or answer quality.
 
 ### Worked example: Gemma 4 31B (mixed sliding/global)
 

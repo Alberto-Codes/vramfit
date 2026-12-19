@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
 from tests.strategies import kv_shapes
 from vramfit.domain.budget import (
+    KV_DTYPE_BLOCKS,
     KV_WINDOW_PAD_TOKENS,
     KVLayer,
     ModelShape,
@@ -95,9 +98,10 @@ class TestMaxContextTokens:
             2 * TOKEN_BYTES
         )
 
-    def test_unknown_dtype_raises_key_error(self) -> None:
+    @pytest.mark.parametrize("headroom", [-1, 1000], ids=["negative", "positive"])
+    def test_unknown_dtype_raises_key_error(self, headroom: int) -> None:
         with pytest.raises(KeyError):
-            max_context_tokens(UNIFORM, 1000, kv_dtype="fp4")
+            max_context_tokens(UNIFORM, headroom, kv_dtype="fp4")
 
 
 class TestMaxSequences:
@@ -124,9 +128,10 @@ class TestMaxSequences:
     def test_all_shared_stack_is_unbounded(self) -> None:
         assert max_sequences(ALL_SHARED, 0, context=10) is None
 
-    def test_unknown_dtype_raises_key_error(self) -> None:
+    @pytest.mark.parametrize("headroom", [-1, 1000], ids=["negative", "positive"])
+    def test_unknown_dtype_raises_key_error(self, headroom: int) -> None:
         with pytest.raises(KeyError):
-            max_sequences(UNIFORM, 1000, context=10, kv_dtype="fp4")
+            max_sequences(UNIFORM, headroom, context=10, kv_dtype="fp4")
 
 
 class TestKvDtypePair:
@@ -180,42 +185,65 @@ class TestImageCapacity:
             image_capacity(-1, image_token_cost=256)
 
 
+@st.composite
+def cache_cases(draw: st.DrawFn) -> tuple[ModelShape, str, str | None]:
+    """Keep arbitrary fp16 widths and exercise aligned heterogeneous pairs."""
+    shape = draw(kv_shapes())
+    if draw(st.booleans()):
+        return shape, "fp16", None
+
+    aligned = ModelShape(
+        kv_layers=tuple(
+            replace(layer, head_dim=32 * ((layer.head_dim + 31) // 32))
+            for layer in shape.kv_layers
+        )
+    )
+    dtype = st.sampled_from(tuple(KV_DTYPE_BLOCKS))
+    return aligned, draw(dtype), draw(dtype)
+
+
 class TestCapacityProperties:
     @given(
-        shape=kv_shapes(),
+        case=cache_cases(),
         headroom=st.integers(min_value=0, max_value=1 << 40),
         sequences=st.integers(min_value=1, max_value=4),
     )
     def test_max_context_is_exact_at_the_fit_boundary(
-        self, shape: ModelShape, headroom: int, sequences: int
+        self, case: tuple[ModelShape, str, str | None], headroom: int, sequences: int
     ) -> None:
-        result = max_context_tokens(shape, headroom, "fp16", sequences)
+        shape, key, value = case
+        result = max_context_tokens(shape, headroom, key, sequences, value)
 
         if result is None:
-            assert kv_growth_bytes_per_token(shape) == 0
-            assert kv_window_pool_bytes(shape) * sequences <= headroom
+            assert kv_growth_bytes_per_token(shape, key, value) == 0
+            assert kv_window_pool_bytes(shape, key, value) * sequences <= headroom
             # Unbounded means the cache really fits past every
             # padded window.
             windows = [
                 layer.window for layer in shape.kv_layers if layer.window is not None
             ]
             probe = max(windows, default=1) + KV_WINDOW_PAD_TOKENS + 1
-            assert kv_cache_bytes(shape, probe, "fp16", sequences) <= headroom
+            assert kv_cache_bytes(shape, probe, key, sequences, value) <= headroom
         else:
-            assert kv_cache_bytes(shape, result, "fp16", sequences) <= headroom
-            assert kv_cache_bytes(shape, result + 1, "fp16", sequences) > headroom
+            assert kv_cache_bytes(shape, result, key, sequences, value) <= headroom
+            assert kv_cache_bytes(shape, result + 1, key, sequences, value) > headroom
 
     @given(
-        shape=kv_shapes(),
+        case=cache_cases(),
         headroom=st.integers(min_value=0, max_value=1 << 40),
         extra=st.integers(min_value=0, max_value=1 << 40),
         sequences=st.integers(min_value=1, max_value=4),
     )
     def test_more_headroom_never_reduces_max_context(
-        self, shape: ModelShape, headroom: int, extra: int, sequences: int
+        self,
+        case: tuple[ModelShape, str, str | None],
+        headroom: int,
+        extra: int,
+        sequences: int,
     ) -> None:
-        smaller = max_context_tokens(shape, headroom, "fp16", sequences)
-        larger = max_context_tokens(shape, headroom + extra, "fp16", sequences)
+        shape, key, value = case
+        smaller = max_context_tokens(shape, headroom, key, sequences, value)
+        larger = max_context_tokens(shape, headroom + extra, key, sequences, value)
 
         # None means unbounded, which dominates every finite reading.
         if larger is not None:
@@ -223,33 +251,107 @@ class TestCapacityProperties:
             assert smaller <= larger
 
     @given(
-        shape=kv_shapes(),
+        case=cache_cases(),
         headroom=st.integers(min_value=0, max_value=1 << 40),
         context=st.integers(min_value=1, max_value=1 << 20),
     )
     def test_max_sequences_is_exact_at_the_fit_boundary(
-        self, shape: ModelShape, headroom: int, context: int
+        self, case: tuple[ModelShape, str, str | None], headroom: int, context: int
     ) -> None:
-        result = max_sequences(shape, headroom, context)
+        shape, key, value = case
+        result = max_sequences(shape, headroom, context, key, value)
 
         if result is None:
-            assert kv_cache_bytes(shape, context) == 0
+            assert kv_cache_bytes(shape, context, key, 1, value) == 0
         else:
-            assert kv_cache_bytes(shape, context, "fp16", result) <= headroom
-            assert kv_cache_bytes(shape, context, "fp16", result + 1) > headroom
+            assert kv_cache_bytes(shape, context, key, result, value) <= headroom
+            assert kv_cache_bytes(shape, context, key, result + 1, value) > headroom
 
     @given(
-        shape=kv_shapes(),
+        case=cache_cases(),
         headroom=st.integers(min_value=0, max_value=1 << 40),
         extra=st.integers(min_value=0, max_value=1 << 40),
         context=st.integers(min_value=1, max_value=1 << 20),
     )
     def test_more_headroom_never_reduces_max_sequences(
-        self, shape: ModelShape, headroom: int, extra: int, context: int
+        self,
+        case: tuple[ModelShape, str, str | None],
+        headroom: int,
+        extra: int,
+        context: int,
     ) -> None:
-        smaller = max_sequences(shape, headroom, context)
-        larger = max_sequences(shape, headroom + extra, context)
+        shape, key, value = case
+        smaller = max_sequences(shape, headroom, context, key, value)
+        larger = max_sequences(shape, headroom + extra, context, key, value)
 
         if larger is not None:
             assert smaller is not None
             assert smaller <= larger
+
+
+class TestBlockCache:
+    def test_49b_q8_0_scale_cost_changes_capacity(self) -> None:
+        shape = ModelShape.uniform(attn_layers=49, kv_heads=8, head_dim=128)
+        headroom = 1_654_049_483
+        assert kv_growth_bytes_per_token(shape, "q8_0") == 106_624
+        assert kv_growth_bytes_per_token(shape, "q4_0") == 56_448
+        assert kv_growth_bytes_per_token(shape, "q8_0", "q4_0") == 81_536
+        assert kv_cache_bytes(shape, 16_384, "q8_0") == (
+            kv_cache_bytes(shape, 16_384, "fp8") + 98 * 2**20
+        )
+        assert max_context_tokens(shape, headroom, "fp8") == 16_482
+        assert max_context_tokens(shape, headroom, "q8_0") == 15_512
+        assert max_context_tokens(shape, 22 * 2**30 - 21_854_063_024, "q8_0") == 16_584
+
+    @pytest.mark.parametrize("context", [519, 520, 521], ids=["below", "at", "above"])
+    def test_asymmetric_mixed_stack_inverts_at_window_boundary(
+        self, context: int
+    ) -> None:
+        shape = ModelShape(
+            kv_layers=(
+                KVLayer(kv_heads=3, head_dim=64),
+                KVLayer(kv_heads=1, head_dim=32, kv_tensors=1),
+                KVLayer(kv_heads=4, head_dim=96, window=8),
+                KVLayer(kv_heads=2, head_dim=17, shares_kv=True),
+            )
+        )
+        growth = 3 * 2 * (34 + 18) + 34
+        sliding = 4 * 3 * (34 + 18)
+        cost = 2 * (growth * context + sliding * min(context, 520))
+        assert kv_growth_bytes_per_token(shape, "q8_0", "q4_0") == growth
+        assert kv_window_pool_bytes(shape, "q8_0", "q4_0") == sliding * 520
+        assert kv_cache_bytes(shape, context, "q8_0", 2, "q4_0") == cost
+        assert max_context_tokens(shape, cost, "q8_0", 2, "q4_0") == context
+        assert max_context_tokens(shape, cost - 1, "q8_0", 2, "q4_0") == context - 1
+        assert max_sequences(shape, cost, context, "q8_0", "q4_0") == 2
+        assert max_sequences(shape, cost - 1, context, "q8_0", "q4_0") == 1
+
+    def test_key_only_layer_ignores_unallocated_value_alignment(self) -> None:
+        shape = ModelShape(kv_layers=(KVLayer(kv_heads=1, head_dim=17, kv_tensors=1),))
+        assert kv_cache_bytes(shape, 1, "fp8", kv_value_dtype="q4_0") == 17
+
+    def test_sliding_only_saturation_removes_context_limit(self) -> None:
+        shape = ModelShape(kv_layers=(KVLayer(kv_heads=1, head_dim=32, window=8),))
+        pool = 520 * (18 + 64)
+        assert max_context_tokens(shape, pool, "q4_0", 1, "bf16") is None
+        assert max_context_tokens(shape, pool - 1, "q4_0", 1, "bf16") == 519
+
+    @pytest.mark.parametrize(
+        ("key", "value"), [("q8_0", "fp8"), ("fp16", "q4_0")], ids=["key", "value"]
+    )
+    @pytest.mark.parametrize("headroom", [-1, 1], ids=["negative", "positive"])
+    def test_partial_head_blocks_refused_even_when_layer_aligns(
+        self, key: str, value: str, headroom: int
+    ) -> None:
+        shape = ModelShape(
+            kv_layers=(
+                KVLayer(kv_heads=1, head_dim=64),
+                KVLayer(kv_heads=2, head_dim=48, window=8),
+            )
+        )
+        with pytest.raises(ValueError, match="48"):
+            kv_cache_bytes(shape, 1, key, kv_value_dtype=value)
+        with pytest.raises(ValueError, match="48"):
+            max_context_tokens(shape, headroom, key, kv_value_dtype=value)
+        with pytest.raises(ValueError, match="48"):
+            max_sequences(shape, headroom, 1, key, value)

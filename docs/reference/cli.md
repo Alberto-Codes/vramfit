@@ -13,12 +13,7 @@ status: stable
 
 ## `vramfit version`
 
-Implemented. Prints the installed package version.
-
-```console
-$ vramfit version
-vramfit 0.4.0
-```
+Run `vramfit version` to print the installed package version.
 
 ## `vramfit budget`
 
@@ -44,8 +39,8 @@ A `layers_block_type` list is authoritative when both keys come.
 vramfit budget
   --vram SIZE            Total VRAM  [default: 24GiB]
   --context INT          Context length in tokens  [default: 16384]
-  --kv-dtype TEXT        Key cache: fp16 | bf16 | fp8  [default: fp16]
-  --kv-value-dtype TEXT  Value cache: fp16 | bf16 | fp8
+  --kv-dtype TEXT        Key cache: fp16 | bf16 | fp8 | q8_0 | q4_0  [default: fp16]
+  --kv-value-dtype TEXT  Value cache: fp16 | bf16 | fp8 | q8_0 | q4_0
                          [default: the --kv-dtype value]
   --sequences INT        Concurrent sequences  [default: 1]
   --overhead SIZE        Runtime overhead reservation  [default: 2GiB]
@@ -93,9 +88,20 @@ VRAM total            24.00 GiB
 
 The pair is one run-wide assignment. The budget assigns no per-layer
 KV type, and it will not until a ruled runtime accepts one (#424).
-The dtype table holds whole-byte element widths, so it names no
-block-quantized cache type such as llama.cpp's `q8_0` or `q4_0`
-(#575).
+Each allocated head must have a width divisible by 32 for `q8_0`
+or `q4_0`. Both commands exit 2 on a partial block. Prices include
+block scales and exclude runtime page rounding. See the
+[storage ruling](../explanation/vram-budget.md#block-storage-ruling-2026-12-18).
+
+For example, the 49B target has 49 attention layers with eight
+128-element heads each. At four blocks per head, this pair costs
+`49 × 8 × 4 × (34 + 18) = 81,536` bytes per token.
+
+```bash
+vramfit budget --model-config config.json --kv-dtype q8_0 --kv-value-dtype q4_0
+```
+
+Confirm kernel support separately before using a pair.
 
 The ledger subtracts `--vision-line` only when the model card
 claims vision — a top-level `vision_config` object in
@@ -131,8 +137,8 @@ predicted bytes — the packed file can exceed them (#307), and
 vramfit capacity RECIPE
   --vram SIZE            Total VRAM  [default: the recipe's record]
   --context INT          Fixed context — adds the sequence-capacity line
-  --kv-dtype TEXT        Key cache: fp16 | bf16 | fp8  [default: fp16]
-  --kv-value-dtype TEXT  Value cache: fp16 | bf16 | fp8
+  --kv-dtype TEXT        Key cache: fp16 | bf16 | fp8 | q8_0 | q4_0  [default: fp16]
+  --kv-value-dtype TEXT  Value cache: fp16 | bf16 | fp8 | q8_0 | q4_0
                          [default: the --kv-dtype value]
   --sequences INT        Concurrent sequences for the context line  [default: 1]
   --tokens-per-image INT Measured image token cost — adds the image-capacity line

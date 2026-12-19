@@ -3,7 +3,8 @@
 Both commands resolve the attention geometry from exactly one source
 — ``--model-config`` through the `ModelShapeSource` port, or the
 manual ``--attn-layers --kv-heads --head-dim`` triple — and validate
-the same ``--kv-dtype`` and ``--kv-value-dtype`` set. Both resolve
+the same ``--kv-dtype`` and ``--kv-value-dtype`` set. The KV detail
+checks head widths before either command prints its ledger. Both resolve
 ``--vision-line`` the same way: the card's vision claim licenses the
 subtraction (ADR-0030 decision 3). ``plan`` shares the size-option
 rule. Each rule lives here once.
@@ -31,7 +32,7 @@ import typer
 
 from vramfit.adapters.outbound.hf_config import HfConfigFile, config_claims_vision
 from vramfit.domain.budget import (
-    KV_DTYPE_BYTES,
+    KV_DTYPE_BLOCKS,
     ModelShape,
     format_size,
     kv_growth_bytes_per_token,
@@ -69,12 +70,12 @@ def check_kv_dtype(kv_dtype: str, option: str = "--kv-dtype") -> None:
         option: The option name the refusal names.
 
     Raises:
-        typer.BadParameter: If the dtype is not in `KV_DTYPE_BYTES`.
+        typer.BadParameter: If the dtype is not in `KV_DTYPE_BLOCKS`.
     """
-    if kv_dtype not in KV_DTYPE_BYTES:
+    if kv_dtype not in KV_DTYPE_BLOCKS:
         raise typer.BadParameter(
             f"{option}: unknown dtype {kv_dtype!r} — "
-            f"choose from {sorted(KV_DTYPE_BYTES)}"
+            f"choose from {sorted(KV_DTYPE_BLOCKS)}"
         )
 
 
@@ -92,7 +93,7 @@ def check_kv_dtypes(kv_dtype: str, kv_value_dtype: str | None) -> None:
 
     Raises:
         typer.BadParameter: If either dtype is not in
-            `KV_DTYPE_BYTES`.
+            `KV_DTYPE_BLOCKS`.
     """
     check_kv_dtype(kv_dtype)
     if kv_value_dtype is not None:
@@ -221,9 +222,15 @@ def kv_detail(
         shape has sliding layers (#421). A split pair reads
         ``"fp16 keys / fp8 values"`` in place of the single name
         (#424).
+
+    Raises:
+        typer.BadParameter: If a head needs a partial cache block.
     """
-    per_token = kv_growth_bytes_per_token(shape, kv_dtype, kv_value_dtype)
-    pool = kv_window_pool_bytes(shape, kv_dtype, kv_value_dtype)
+    try:
+        per_token = kv_growth_bytes_per_token(shape, kv_dtype, kv_value_dtype)
+        pool = kv_window_pool_bytes(shape, kv_dtype, kv_value_dtype)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
     key, value = resolve_kv_dtypes(kv_dtype, kv_value_dtype)
     named = key if key == value else f"{key} keys / {value} values"
     detail = f"KV grows {per_token} bytes/token, {named}"

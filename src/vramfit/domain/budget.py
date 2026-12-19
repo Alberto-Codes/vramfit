@@ -34,11 +34,11 @@ map would produce an output nothing can consume (#424, ruled
 the artifact vramfit would write.
 
 Attributes:
-    KV_DTYPE_BYTES (dict[str, int]): Bytes per KV-cache element by dtype
-        name (``fp16``, ``bf16``, ``fp8``). The table holds whole-byte
-        element widths. It names no block-quantized cache type, so the
-        budget cannot yet price llama.cpp's ``q8_0`` or ``q4_0``
-        caches (#575).
+    KV_DTYPE_BYTES (dict[str, int]): Bytes per element for the original
+        whole-byte cache dtypes.
+    KV_DTYPE_BLOCKS (dict[str, tuple[int, int]]): Elements and bytes
+        per storage block, including scales (#575). Whole-byte dtypes
+        store one element per block.
     DEFAULT_RUNTIME_OVERHEAD_BYTES (int): Planning figure for CUDA
         context, workspace, and fragmentation (2 GiB).
     KV_WINDOW_PAD_TOKENS (int): Tokens the serving runtime adds to
@@ -74,6 +74,11 @@ from dataclasses import dataclass
 from typing import Final
 
 KV_DTYPE_BYTES: Final[dict[str, int]] = {"fp16": 2, "bf16": 2, "fp8": 1}
+KV_DTYPE_BLOCKS: Final[dict[str, tuple[int, int]]] = {
+    **{dtype: (1, size) for dtype, size in KV_DTYPE_BYTES.items()},
+    "q8_0": (32, 34),
+    "q4_0": (32, 18),
+}
 DEFAULT_RUNTIME_OVERHEAD_BYTES: Final[int] = 2 * 2**30
 
 # The serving runtime sizes a sliding layer's cache at
@@ -292,6 +297,9 @@ def resolve_kv_dtypes(kv_dtype: str, kv_value_dtype: str | None) -> tuple[str, s
     Returns:
         The key dtype and the value dtype, in that order.
 
+    Raises:
+        KeyError: If either dtype is unknown.
+
     Examples:
         One dtype prices the pair:
 
@@ -302,7 +310,11 @@ def resolve_kv_dtypes(kv_dtype: str, kv_value_dtype: str | None) -> tuple[str, s
         assert resolve_kv_dtypes("fp16", "fp8") == ("fp16", "fp8")
         ```
     """
-    return kv_dtype, kv_dtype if kv_value_dtype is None else kv_value_dtype
+    pair = (kv_dtype, kv_dtype if kv_value_dtype is None else kv_value_dtype)
+    for dtype in pair:
+        if dtype not in KV_DTYPE_BLOCKS:
+            raise KeyError(dtype)
+    return pair
 
 
 def _layer_token_bytes(layer: KVLayer, kv_dtype: str, kv_value_dtype: str) -> int:
@@ -319,17 +331,25 @@ def _layer_token_bytes(layer: KVLayer, kv_dtype: str, kv_value_dtype: str) -> in
 
     Returns:
         Bytes per cached token, zero for a shared layer.
+
+    Raises:
+        ValueError: If a head needs a partial cache block.
     """
     if layer.shares_kv:
         return 0
-    # The runtime allocates the K cache first, then the V cache, so
-    # the storage factor selects a prefix of the pair (#431). One
-    # tensor prices the key alone. `KVLayer` bounds the factor at 1
-    # or 2, so the slice never truncates. Equal dtypes reproduce the
-    # pre-#424 product.
-    pair = (KV_DTYPE_BYTES[kv_dtype], KV_DTYPE_BYTES[kv_value_dtype])
-    element_bytes = sum(pair[: layer.kv_tensors])
-    return layer.kv_heads * layer.head_dim * element_bytes
+    # Each head stores complete blocks. Adjacent heads cannot share
+    # a block, even when their combined width divides evenly (#575).
+    head_bytes = 0
+    for dtype in (kv_dtype, kv_value_dtype)[: layer.kv_tensors]:
+        elements, block_bytes = KV_DTYPE_BLOCKS[dtype]
+        blocks, remainder = divmod(layer.head_dim, elements)
+        if remainder:
+            raise ValueError(
+                f"{dtype} requires a head width divisible by {elements}, "
+                f"got {layer.head_dim}"
+            )
+        head_bytes += blocks * block_bytes
+    return layer.kv_heads * head_bytes
 
 
 def kv_growth_bytes_per_token(
@@ -343,9 +363,8 @@ def kv_growth_bytes_per_token(
 
     Args:
         shape: The model's attention geometry.
-        kv_dtype: Key-cache element dtype (``fp16``, ``bf16``, or
-            ``fp8``). It prices the value cache too while
-            ``kv_value_dtype`` stays None.
+        kv_dtype: Key-cache dtype. It prices the value cache too
+            while ``kv_value_dtype`` stays None.
         kv_value_dtype: Value-cache element dtype, or None to price
             the value cache at ``kv_dtype`` (#424).
 
@@ -353,7 +372,8 @@ def kv_growth_bytes_per_token(
         Context-scaled bytes per token.
 
     Raises:
-        KeyError: If either dtype is not a known dtype.
+        KeyError: If either dtype is unknown.
+        ValueError: If a head needs a partial cache block.
 
     Examples:
         The north-star target stores ~196 KiB per token at fp16:
@@ -393,9 +413,8 @@ def kv_window_pool_bytes(
 
     Args:
         shape: The model's attention geometry.
-        kv_dtype: Key-cache element dtype (``fp16``, ``bf16``, or
-            ``fp8``). It prices the value cache too while
-            ``kv_value_dtype`` stays None.
+        kv_dtype: Key-cache dtype. It prices the value cache too
+            while ``kv_value_dtype`` stays None.
         kv_value_dtype: Value-cache element dtype, or None to price
             the value cache at ``kv_dtype`` (#424).
 
@@ -403,7 +422,8 @@ def kv_window_pool_bytes(
         Saturated window-pool bytes, zero for a uniform shape.
 
     Raises:
-        KeyError: If either dtype is not a known dtype.
+        KeyError: If either dtype is unknown.
+        ValueError: If a head needs a partial cache block.
 
     Examples:
         Gemma 4 31B holds 1,200 MiB of saturated windows at fp16:
@@ -450,6 +470,10 @@ def kv_cache_bytes(
 
     Returns:
         Total KV-cache bytes.
+
+    Raises:
+        KeyError: If either dtype is unknown.
+        ValueError: If a head needs a partial cache block.
 
     Examples:
         Cache for 16k context on the north-star target:

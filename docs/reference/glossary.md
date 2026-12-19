@@ -661,9 +661,9 @@ change.
     dtype could not describe a configuration the packed target already
     runs (#424). A caller that names one dtype prices both halves at
     it. The pair is run-wide: the budget assigns no per-layer KV type
-    until a ruled runtime accepts one. Both halves take a whole-byte
-    element width, so the pair names no block-quantized cache type
-    such as llama.cpp's `q8_0` or `q4_0` (#575). Not "KV precision"
+    until a ruled runtime accepts one. Each allocated head uses complete
+    blocks. `q8_0` and `q4_0` store 32 elements in 34 and 18 bytes,
+    respectively (#575). Not "KV precision"
     or "cache type".
 
 **Storage factor**
