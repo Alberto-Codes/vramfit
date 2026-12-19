@@ -59,7 +59,8 @@ def max_context_tokens(
 
     Args:
         shape: The model's attention geometry.
-        kv_headroom_bytes: Bytes available for the KV cache.
+        kv_headroom_bytes: Bytes available for the KV cache. Negative
+            headroom yields zero after dtype and head width validation.
         kv_dtype: Key-cache dtype. It prices the value cache too
             while ``kv_value_dtype`` stays None.
         sequences: Concurrent sequences sharing the headroom. The CLI
@@ -89,12 +90,12 @@ def max_context_tokens(
         assert max_context_tokens(shape, headroom) == 10
         ```
     """
+    growth = kv_growth_bytes_per_token(shape, kv_dtype, kv_value_dtype) * sequences
+    # Validate both global and sliding head widths even when the
+    # headroom is negative or the search skips every probe.
+    saturated = kv_window_pool_bytes(shape, kv_dtype, kv_value_dtype) * sequences
     if kv_headroom_bytes < 0:
         return 0
-    growth = kv_growth_bytes_per_token(shape, kv_dtype, kv_value_dtype) * sequences
-    # Check sliding head widths even when the global term alone
-    # exceeds headroom and the search skips every probe.
-    saturated = kv_window_pool_bytes(shape, kv_dtype, kv_value_dtype) * sequences
     if growth == 0:
         if saturated <= kv_headroom_bytes:
             return None
@@ -134,7 +135,8 @@ def max_sequences(
 
     Args:
         shape: The model's attention geometry.
-        kv_headroom_bytes: Bytes available for the KV cache.
+        kv_headroom_bytes: Bytes available for the KV cache. Negative
+            headroom yields zero after dtype and head width validation.
         context: Context length in tokens each sequence holds.
         kv_dtype: Key-cache dtype. It prices the value cache too
             while ``kv_value_dtype`` stays None.
@@ -161,11 +163,11 @@ def max_sequences(
         assert max_sequences(shape, 2000, context=10) == 3
         ```
     """
-    if kv_headroom_bytes < 0:
-        return 0
     per_sequence = kv_cache_bytes(
         shape, context, kv_dtype, sequences=1, kv_value_dtype=kv_value_dtype
     )
+    if kv_headroom_bytes < 0:
+        return 0
     if per_sequence == 0:
         return None
     return kv_headroom_bytes // per_sequence
