@@ -227,6 +227,11 @@ the release secret.
 - Actions cannot create or approve pull requests with that token.
 - Fork workflows require approval for all outside collaborators.
 
+The `main-protection` ruleset blocks force pushes and deletion.
+It requires a pull request, resolved review threads, lint, type-check,
+boundaries, docvet, CodeQL analyze and the CPU test matrix. Copilot
+reviews ready pull requests. No actor has a ruleset bypass.
+
 **Rules.**
 
 - Workflows must not use `pull_request_target`. That trigger grants the

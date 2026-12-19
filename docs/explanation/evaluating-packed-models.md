@@ -2223,6 +2223,16 @@ console log, `buffers-ctx16384.txt`, nvidia-smi samples, a peak file,
 the request and response JSON, the pod's `setup.sh` with its download
 and build logs, `RUN-SHEET.md`, and `SHA256SUMS`.
 
+## The twenty-first data point: cache space and usable context
+
+The [December 4090 trials](4090-cache-trials.md) held the published
+49B GGUF fixed on llama.cpp v1.2.0. At 16,384 tokens f8_e4m3 saved
+98 MiB of KV payload against q8_0. Both scored 3/6 on ordered
+retrieval. The measured allowance produced identical weight assignments.
+A separate native Qwen3-4B run allocated more slots with TurboQuant
+than FP8, but both missed the two-request latency limit. Neither trial
+changes the earlier quality comparisons.
+
 ## Provenance is not evidence
 
 Hashes answer a different question and must not be confused with

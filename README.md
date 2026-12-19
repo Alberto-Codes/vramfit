@@ -75,6 +75,11 @@ and KL values from other models, maps, calibration sets, or
 instruments do not compare with these
 ([ADR-0027](https://github.com/Alberto-Codes/vramfit/blob/main/docs/adr/0027-instrument-frame-matching.md)).
 
+A [December CUDA comparison](https://github.com/Alberto-Codes/vramfit/blob/main/docs/explanation/4090-cache-trials.md)
+on the same 49B pack measured 98 MiB less cache at 16,384 tokens
+with f8_e4m3 than q8_0. Both missed the retrieval threshold.
+Check free memory, placement and answer quality on the target machine.
+
 Two later publications carry their own cards, comparators, and ledgers.
 They are a [30B MoE pack for 16 GiB](https://huggingface.co/Alberto-Codes/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-fit16gib-GGUF)
 and an
