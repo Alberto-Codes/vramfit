@@ -138,8 +138,11 @@ the Gemma chat template by vramfit's `frame_calibration.py`. Gemma
 same prose inside its own channel at 26 to 75, so every
 measurement here ran on the framed file. The scan names it in
 `scan.calibration` and reads 32,768 tokens of it. The matrix ran
-over all 182,404 tokens. The evaluation tiers ran the packed model
-on held-out WikiText-2 test text, never on either file.
+over all 182,404 tokens. Tiers 1 and 2 used that same framed
+calibration corpus. The CPU build of llama-perplexity b10362 parsed
+special tokens and scored 356 chunks at context 512. The
+[benchmark table](https://huggingface.co/Alberto-Codes/gemma-4-31B-it-fit24gib-GGUF/blob/95996d565bd68232f4ae3cf7f3a9dc23a3a6c694/README.md)
+reports the held-out task results.
 
 ## Files and hashes
 
