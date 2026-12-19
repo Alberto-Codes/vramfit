@@ -38,14 +38,14 @@ def write_header(path: Path, blob: bytes) -> Path:
 
 
 def test_header_nested_past_the_recursion_limit_refuses_and_names_the_shard(
-    tmp_path,
+    tmp_path, deeply_nested_json
 ) -> None:
     # `json.loads` raises `RecursionError` on deep nesting, and that is
     # no `ValueError`. Both callers catch `ValueError`, so it reached a
     # traceback through the script and past `SafetensorsSizes`.
     shard = write_header(
         tmp_path / "model-00001-of-00001.safetensors",
-        b"[" * 200_000 + b"]" * 200_000,
+        deeply_nested_json.encode(),
     )
 
     with pytest.raises(ValueError, match="nests too deeply") as caught:

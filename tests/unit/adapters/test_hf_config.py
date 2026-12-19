@@ -1330,12 +1330,12 @@ class TestModelShapeFromConfig:
             shape_from_config_json(path)
 
     def test_config_nested_past_the_recursion_limit_names_the_file(
-        self, tmp_path
+        self, tmp_path, deeply_nested_json
     ) -> None:
         # Deep nesting exhausts the decoder's stack. `RecursionError` is
         # no `ValueError`, so it escaped every caller (#478).
         path = tmp_path / "config.json"
-        path.write_text('{"a": ' + "[" * 100_000 + "]" * 100_000 + "}")
+        path.write_text('{"a": ' + deeply_nested_json + "}")
 
         with pytest.raises(ValueError, match=r"config\.json: JSON nests too deeply"):
             shape_from_config_json(path)
@@ -1393,11 +1393,11 @@ class TestConfigClaimsVision:
             config_claims_vision(path)
 
     def test_config_nested_past_the_recursion_limit_names_the_file(
-        self, tmp_path
+        self, tmp_path, deeply_nested_json
     ) -> None:
         # The claim read shares the shape read's nesting refusal (#478).
         path = tmp_path / "config.json"
-        path.write_text('{"a": ' + "[" * 100_000 + "]" * 100_000 + "}")
+        path.write_text('{"a": ' + deeply_nested_json + "}")
 
         with pytest.raises(ValueError, match=r"config\.json: JSON nests too deeply"):
             config_claims_vision(path)

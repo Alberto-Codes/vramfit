@@ -499,12 +499,12 @@ class TestSensitivityMap:
             load_sensitivity_map(path)
 
     def test_map_nested_past_the_recursion_limit_raises_artifact_error(
-        self, tmp_path
+        self, tmp_path, deeply_nested_json
     ) -> None:
         # Deep nesting exhausts the decoder's stack. `RecursionError` is
         # no `ValueError`, so it escaped every caller (#478).
         path = tmp_path / "deep.json"
-        path.write_text('{"a": ' + "[" * 100_000 + "]" * 100_000 + "}")
+        path.write_text('{"a": ' + deeply_nested_json + "}")
 
         with pytest.raises(ArtifactError, match="JSON nests too deeply") as caught:
             load_sensitivity_map(path)
