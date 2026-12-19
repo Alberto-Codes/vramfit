@@ -1936,6 +1936,10 @@ all. Issue #249 carries what the campaign buys next.
 
 ## The nineteenth data point: the recipe beats the published build and serves under the cap
 
+> This August result describes the original 30B pack.
+> The [September revision](../../publication/nemotron-30b-a3b-fit16gib/card-ledger.md)
+> uses the assisted encoder and has its own measurements.
+
 This is the entry the eighteenth data point was building toward. It
 closed 2026-08-22 in two halves, and together they measure the two
 clauses of chart #158's Destination no earlier entry had measured:
@@ -2099,7 +2103,7 @@ build, on the whole 24,564 MiB card. The flags were `-dev Vulkan0
 -ngl 99 -np 1 -ctk q8_0 -ctv q8_0`, with the context stepped down
 from 16,384 in 1,024-token rungs until a rung served. The 30B serve
 records kept the KV at f16. The card states an fp8 KV cache, and
-llama.cpp has no fp8 cache type. Its cache types are f32, f16, bf16,
+llama.cpp b10326 had no fp8 cache type. Its cache types were f32, f16, bf16,
 q8_0, q4_0, q4_1, q5_0, q5_1, and iq4_nl. This run set q8_0, the
 nearest available substitute at 8.5 bits per element: 32 values
 plus an f16 scale. The pack's SHA-256 matched the card ledger and
@@ -2180,8 +2184,8 @@ used. The device flag went away, because the CUDA build sees one
 device. Everything else matched: `-ngl 99 -c 16384 -np 1 -ctk q8_0
 -ctv q8_0`, no ballast cap, the pack's SHA-256 checked against the
 card ledger before launch. The card's "What fit24gib means" section
-states an fp8 KV cache. llama.cpp has no fp8 cache type, and q8_0, at
-8.5 bits per element, is the nearest available substitute. That
+states an fp8 KV cache. Build b10326 lacked fp8. Its closest
+substitute was q8_0 at 8.5 bits per element. That
 substitution is this run's choice, not the card's.
 
 | n_ctx | outcome | CUDA0 model | KV, q8_0 | CUDA0 compute | device buffers | nvidia-smi peak |

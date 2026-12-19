@@ -130,7 +130,11 @@ and this source must match.
 | `analysis/vision-campaign-kv9.json` | `2b705017870668ba248eea36ecb837c91d88ba0e78299ba7af9a7ce2ee709b4d` | 55,286 |
 | `analysis/psai-gui-kv9.json` | `8f25d7e3add46dab0cd95db161323d07c0c0cc5e216018a7778857b72cf96363` | 2,850,490 |
 | `LICENSE` | `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30` | 11,358 |
-| `README.md` | Uploaded verbatim at ship. On 2026-09-04 the source changed: the #449 publication PR linked the maps dataset repo from the importance-matrix and reproduce sections. The published copy lags until `scripts/publish_card.py` re-uploads it. Record the printed SHA-256 here after the byte-match. | — |
+| `README.md` | `11a6765bff5d908effab19a54722890b833d567ca635cd49bdb10f7a54e94215` | 27,198 |
+
+The 2026-12-18 check matched the source to the
+[published card](https://huggingface.co/Alberto-Codes/gemma-4-31B-it-fit24gib-GGUF/blob/95996d565bd68232f4ae3cf7f3a9dc23a3a6c694/README.md)
+byte for byte. Both include the maps dataset links from #449.
 
 The staged decoder is the ruled kv9 pack (#423 stop-rule verdict,
 2026-08-28) byte-for-byte — the staged copy's `sha256sum` matches
