@@ -8,11 +8,8 @@
 # once forced `E402` into `extend-select`. It later required
 # contradictory code for `BLE001`.
 #
-# Two tools stay unaligned, both tracked on #245:
-#
-# - actionlint is a Go binary. The lockfile names no version for it.
-#   The CI step pins the same 1.7.11 this mirror does.
-# - docvet runs here from the lockfile and in CI from a pinned action.
+# actionlint is a Go binary without a lockfile entry. The CI step
+# pins the same 1.7.11 this mirror does (#245).
 default_stages: [pre-commit]
 
 repos:
