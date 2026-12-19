@@ -218,11 +218,13 @@ def test_reader_refuses_an_unparsable_number_past_a_blank_line(
         read_run_log(path)
 
 
-def test_reader_refuses_a_line_nested_past_the_recursion_limit(tmp_path) -> None:
+def test_reader_refuses_a_line_nested_past_the_recursion_limit(
+    tmp_path, deeply_nested_json
+) -> None:
     # Deep nesting exhausts the decoder's stack. `RecursionError` is no
     # `ValueError`, so it escaped every caller (#478). A crash cannot
     # write one, so the final line earns no drop under the #315 rule.
-    deep = '{"event": "a", "n": ' + "[" * 100_000 + "]" * 100_000 + "}"
+    deep = '{"event": "a", "n": ' + deeply_nested_json + "}"
     path = tmp_path / "x.jsonl"
     path.write_text(f'{{"event": "scan_started"}}\n{deep}\n', encoding="utf-8")
 

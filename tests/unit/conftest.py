@@ -1,8 +1,24 @@
 from __future__ import annotations
 
+import sys
+from json import scanner
 from typing import Any
 
 import pytest
+
+
+@pytest.fixture
+def deeply_nested_json(monkeypatch: pytest.MonkeyPatch) -> str:
+    """Return a balanced array that exhausts the JSON decoder's recursion limit.
+
+    On CPython 3.14 the C scanner's nesting limit depends on the native
+    stack size. The readers pass an object_pairs_hook, so each constructs
+    a decoder. Select the standard library's Python scanner for these
+    decoders to exercise a real RecursionError at the interpreter limit.
+    """
+    monkeypatch.setattr(scanner, "make_scanner", vars(scanner)["py_make_scanner"])
+    depth = sys.getrecursionlimit() + 1
+    return "[" * depth + "]" * depth
 
 
 def make_map(

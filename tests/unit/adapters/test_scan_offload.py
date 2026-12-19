@@ -243,13 +243,11 @@ class TestShardReader:
             open_shard_reader(str(tmp_path))
 
     def test_open_on_an_index_nested_past_the_recursion_limit_raises_naming_the_file(
-        self, tmp_path
+        self, tmp_path, deeply_nested_json
     ) -> None:
         # Deep nesting exhausts the decoder's stack. `RecursionError` is
         # no `ValueError`, so it escaped every caller (#287).
-        (tmp_path / "model.safetensors.index.json").write_text(
-            "[" * 100_000 + "]" * 100_000
-        )
+        (tmp_path / "model.safetensors.index.json").write_text(deeply_nested_json)
 
         with pytest.raises(ValueError, match=r"index\.json: JSON nests too deeply"):
             open_shard_reader(str(tmp_path))

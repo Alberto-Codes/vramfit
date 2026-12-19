@@ -832,13 +832,13 @@ def test_a_real_symlink_loop_at_out_never_reaches_a_traceback(
 
 
 def test_map_nested_past_the_recursion_limit_refuses_and_names_the_file(
-    tmp_path, monkeypatch, capsys
+    tmp_path, monkeypatch, capsys, deeply_nested_json
 ) -> None:
     # `json.loads` raises `RecursionError` on deep nesting, and that is
     # no `ValueError`. It escaped every clause in both readers and in
     # `main`, so it falsified the docstring's contract outright.
     map_path = tmp_path / "sensitivity.json"
-    map_path.write_bytes(b"[" * 200_000 + b"]" * 200_000)
+    map_path.write_bytes(deeply_nested_json.encode())
     model_dir = tmp_path / "model"
     write_shard(model_dir)
     out = tmp_path / "sized.json"
@@ -853,13 +853,13 @@ def test_map_nested_past_the_recursion_limit_refuses_and_names_the_file(
 
 
 def test_shard_header_nested_past_the_recursion_limit_refuses_and_names_it(
-    tmp_path, monkeypatch, capsys
+    tmp_path, monkeypatch, capsys, deeply_nested_json
 ) -> None:
     # The header carries the same door as the map document.
     map_path = tmp_path / "sensitivity.json"
     write_map(map_path)
     model_dir = tmp_path / "model"
-    shard = write_shard(model_dir, header=b"[" * 200_000 + b"]" * 200_000)
+    shard = write_shard(model_dir, header=deeply_nested_json.encode())
     out = tmp_path / "sized.json"
 
     code = run(monkeypatch, map_path, model_dir, out)
