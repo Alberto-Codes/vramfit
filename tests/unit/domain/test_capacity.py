@@ -253,3 +253,70 @@ class TestCapacityProperties:
         if larger is not None:
             assert smaller is not None
             assert smaller <= larger
+
+
+class TestBlockCache:
+    def test_49b_q8_0_scale_cost_changes_capacity(self) -> None:
+        shape = ModelShape.uniform(attn_layers=49, kv_heads=8, head_dim=128)
+        headroom = 1_654_049_483
+        assert kv_growth_bytes_per_token(shape, "q8_0") == 106_624
+        assert kv_growth_bytes_per_token(shape, "q4_0") == 56_448
+        assert kv_growth_bytes_per_token(shape, "q8_0", "q4_0") == 81_536
+        assert kv_cache_bytes(shape, 16_384, "q8_0") == (
+            kv_cache_bytes(shape, 16_384, "fp8") + 98 * 2**20
+        )
+        assert max_context_tokens(shape, headroom, "fp8") == 16_482
+        assert max_context_tokens(shape, headroom, "q8_0") == 15_512
+        assert max_context_tokens(shape, 22 * 2**30 - 21_854_063_024, "q8_0") == 16_584
+
+    @pytest.mark.parametrize("context", [519, 520, 521], ids=["below", "at", "above"])
+    def test_asymmetric_mixed_stack_inverts_at_window_boundary(
+        self, context: int
+    ) -> None:
+        shape = ModelShape(
+            kv_layers=(
+                KVLayer(kv_heads=3, head_dim=64),
+                KVLayer(kv_heads=1, head_dim=32, kv_tensors=1),
+                KVLayer(kv_heads=4, head_dim=96, window=8),
+                KVLayer(kv_heads=2, head_dim=17, shares_kv=True),
+            )
+        )
+        growth = 3 * 2 * (34 + 18) + 34
+        sliding = 4 * 3 * (34 + 18)
+        cost = 2 * (growth * context + sliding * min(context, 520))
+        assert kv_growth_bytes_per_token(shape, "q8_0", "q4_0") == growth
+        assert kv_window_pool_bytes(shape, "q8_0", "q4_0") == sliding * 520
+        assert kv_cache_bytes(shape, context, "q8_0", 2, "q4_0") == cost
+        assert max_context_tokens(shape, cost, "q8_0", 2, "q4_0") == context
+        assert max_context_tokens(shape, cost - 1, "q8_0", 2, "q4_0") == context - 1
+        assert max_sequences(shape, cost, context, "q8_0", "q4_0") == 2
+        assert max_sequences(shape, cost - 1, context, "q8_0", "q4_0") == 1
+
+    def test_key_only_layer_ignores_unallocated_value_alignment(self) -> None:
+        shape = ModelShape(kv_layers=(KVLayer(kv_heads=1, head_dim=17, kv_tensors=1),))
+        assert kv_cache_bytes(shape, 1, "fp8", kv_value_dtype="q4_0") == 17
+
+    def test_sliding_only_saturation_removes_context_limit(self) -> None:
+        shape = ModelShape(kv_layers=(KVLayer(kv_heads=1, head_dim=32, window=8),))
+        pool = 520 * (18 + 64)
+        assert max_context_tokens(shape, pool, "q4_0", 1, "bf16") is None
+        assert max_context_tokens(shape, pool - 1, "q4_0", 1, "bf16") == 519
+
+    @pytest.mark.parametrize(
+        ("key", "value"), [("q8_0", "fp8"), ("fp16", "q4_0")], ids=["key", "value"]
+    )
+    def test_partial_head_blocks_refused_even_when_layer_aligns(
+        self, key: str, value: str
+    ) -> None:
+        shape = ModelShape(
+            kv_layers=(
+                KVLayer(kv_heads=1, head_dim=64),
+                KVLayer(kv_heads=2, head_dim=48, window=8),
+            )
+        )
+        with pytest.raises(ValueError, match="48"):
+            kv_cache_bytes(shape, 1, key, kv_value_dtype=value)
+        with pytest.raises(ValueError, match="48"):
+            max_context_tokens(shape, 1, key, kv_value_dtype=value)
+        with pytest.raises(ValueError, match="48"):
+            max_sequences(shape, 1, 1, key, value)

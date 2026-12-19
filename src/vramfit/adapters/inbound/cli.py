@@ -177,14 +177,14 @@ def budget(
         int, typer.Option(min=1, help="Context length in tokens.")
     ] = 16384,
     kv_dtype: Annotated[
-        str, typer.Option(help="Key-cache dtype: fp16, bf16, or fp8.")
+        str,
+        typer.Option(help="Key-cache dtype (fp16, bf16, fp8, q8_0, q4_0)."),
     ] = "fp16",
     kv_value_dtype: Annotated[
         str | None,
         typer.Option(
-            help="Value-cache dtype, priced apart from the key cache: "
-            "fp16, bf16, or fp8. Default: the --kv-dtype value, which "
-            "then prices both caches."
+            help="Value-cache dtype (fp16, bf16, fp8, q8_0, q4_0). "
+            "Defaults to --kv-dtype."
         ),
     ] = None,
     sequences: Annotated[int, typer.Option(min=1, help="Concurrent sequences.")] = 1,
@@ -217,6 +217,10 @@ def budget(
     ] = None,
 ) -> None:
     """Print the VRAM budget breakdown for a model and serving shape.
+
+    The q8_0 and q4_0 caches store 34 and 18 bytes per 32 elements,
+    respectively. Each allocated head must hold complete blocks.
+    These estimates exclude runtime page rounding and kernel checks.
 
     The attention shape comes from exactly one source: ``--model-config``
     (read through the `ModelShapeSource` port), or the manual triple
@@ -259,6 +263,7 @@ def budget(
     shape = resolve_shape(model_config, attn_layers, kv_heads, head_dim)
     vision_bytes, vision_note = resolve_vision_line(model_config, vision_line)
 
+    detail = kv_detail(shape, kv_dtype, kv_value_dtype)
     ledger = Budget(
         vram_total_bytes=parse_size_option(vram, "--vram"),
         kv_cache_bytes=kv_cache_bytes(
@@ -267,7 +272,6 @@ def budget(
         runtime_overhead_bytes=parse_size_option(overhead, "--overhead"),
         vision_bytes=vision_bytes,
     )
-    detail = kv_detail(shape, kv_dtype, kv_value_dtype)
     typer.echo(f"attention layers      {len(shape.kv_layers)}  ({detail})")
     typer.echo(f"VRAM total            {format_size(ledger.vram_total_bytes)}")
     typer.echo(

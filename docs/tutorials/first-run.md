@@ -4,10 +4,10 @@ status: draft
 
 # First run
 
-> **Status: draft** — every command below ran on 2026-09-03 with
-> `vramfit` 0.4.0 from PyPI, in a clean virtual environment with no
-> extras. The expected output comes from that run. A later release
-> can move the figures, so check `vramfit version` against 0.4.0.
+> **Status: draft** — the original 0.4.0 walkthrough ran on 2026-09-03.
+> On 2026-12-18, PyPI 0.5.0 and the #624 build produced identical
+> recipes at both reservations. The block-cache commands require
+> the #624 build or a release containing it.
 > The maintainer ruled this path on 2026-09-03 under chart #481
 > ([#483](https://github.com/Alberto-Codes/vramfit/issues/483)).
 
@@ -34,14 +34,10 @@ pip install vramfit
 vramfit version
 ```
 
-Expected:
+Check the installed version before trying the block-cache example.
+Version 0.5.0 accepts the fp8 example and rejects q8_0.
 
-```
-vramfit 0.4.0
-```
-
-The base install declares two dependencies, typer and structlog. It
-resolves to vramfit plus 8 packages and no torch
+The base install declares typer and structlog. It requires no torch
 ([ADR-0005](../adr/0005-heavy-deps-as-extras.md)). `plan` and
 `capacity` are pure Python. `scan` and `validate` need the scan extra
 and a GPU. `pack` needs the gguf extra for its GGUF reads, the pack
@@ -51,8 +47,8 @@ extra for the convert interpreter, and a llama.cpp checkout. The
 ## 2. Download the sensitivity map and the model config
 
 ```bash
-curl -LO https://huggingface.co/datasets/Alberto-Codes/Llama-3_3-Nemotron-Super-49B-v1_5-sensitivity-maps/resolve/main/sensitivity-64k-kquant-imx-no2-sized.json
-curl -LO https://huggingface.co/nvidia/Llama-3_3-Nemotron-Super-49B-v1_5/resolve/main/config.json
+curl -LO https://huggingface.co/datasets/Alberto-Codes/Llama-3_3-Nemotron-Super-49B-v1_5-sensitivity-maps/resolve/fbc6ab8ca133ae14eaec77fafa4774ee5ab7a6e8/sensitivity-64k-kquant-imx-no2-sized.json
+curl -LO https://huggingface.co/nvidia/Llama-3_3-Nemotron-Super-49B-v1_5/resolve/420ba7d28211abf116b8b103ab700d92619daf98/config.json
 ```
 
 The first file is the published
@@ -126,10 +122,34 @@ The [capacity readout](../reference/glossary.md) runs the budget
 ledger in reverse. The card holds 24 GiB. The recipe's predicted
 weights take 20.46 GiB and the default runtime reservation takes
 2 GiB. The remaining 1.54 GiB holds a KV cache of 16,482 tokens at
-fp8, so the recipe serves one 16,384-token sequence. The 49 attention
+fp8. This estimate allows one 16,384-token sequence. The 49 attention
 layers come from the config. Nemotron Super 49B carries 80 decoder
 layers, and its neural architecture search removed attention from 31
 of them.
+
+### Include the q8_0 scales
+
+With vramfit 0.6.0, compare the historical serve dtype on this same
+recipe. Then reserve its full cost and solve again.
+
+```bash
+vramfit capacity recipe.json --model-config config.json --kv-dtype q8_0 --context 16384
+vramfit plan sensitivity-64k-kquant-imx-no2-sized.json --vram 24GiB --kv-headroom 3714MiB --out q8.json
+vramfit capacity q8.json --model-config config.json --kv-dtype q8_0 --context 16384
+```
+
+| Reservation | Predicted weights (B) | KV pair | B/token | Maximum context | Sequences at 16,384 |
+|---|---:|---|---:|---:|---:|
+| 3,616 MiB | 21,968,270,645 | fp8 | 100,352 | 16,482 | 1 |
+| 3,616 MiB | 21,968,270,645 | q8_0 | 106,624 | 15,512 | 0 |
+| 3,714 MiB | 21,854,063,024 | q8_0 | 106,624 | 16,584 | 1 |
+
+The first recipe leaves 1,654,049,483 bytes after the runtime allowance.
+At 16,384 tokens the scales cost another 98 MiB.
+Only `model.layers.3` changes, from four bits to three.
+Predicted damage rises from 0.2776 to 0.3905. These estimates exclude
+runtime page rounding. They cannot establish answer quality or replace
+the [published 20.36 GiB pack's measurements](../explanation/evaluating-packed-models.md#the-twentieth-data-point-the-published-pack-stops-at-10k-context-on-the-reference-box).
 
 ## What the damage figure means
 

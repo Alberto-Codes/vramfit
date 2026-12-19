@@ -64,12 +64,13 @@ The published pack passed its three evaluation tiers on 2026-08-10.
 | Perplexity | 8.517 ± 0.063 against 8.532 ± 0.064. A tie by the interval |
 | Top-token agreement | 82.9 % against 83.4 %. The comparator leads |
 | Task slice, five tasks | Five ties, largest delta 0.8σ ([ADR-0024](https://github.com/Alberto-Codes/vramfit/blob/main/docs/adr/0024-tier3-task-slice.md)) |
-| Serve, measured 2026-09-04 | All 81 layers on the RTX 4090, q8_0 KV as llama.cpp's nearest substitute for fp8. Headless card (a rented RunPod 4090, 1 MiB resident): serves at 16k context, 22,307.58 MiB of device buffers. Reference box with the desktop's 2,341 MiB resident: does not load at 16k, serves at 10,240 context, 21,674.82 MiB of device buffers |
+| Serve, measured 2026-09-04 | All 81 layers on the RTX 4090, q8_0 KV as llama.cpp b10326's nearest substitute for fp8. Headless card (a rented RunPod 4090, 1 MiB resident): serves at 16k context, 22,307.58 MiB of device buffers. Reference box with the desktop's 2,341 MiB resident: does not load at 16k, serves at 10,240 context, 21,674.82 MiB of device buffers |
 | Artifacts | [Packed model](https://huggingface.co/Alberto-Codes/Llama-3_3-Nemotron-Super-49B-v1_5-fit24gib-GGUF), [sensitivity maps](https://huggingface.co/datasets/Alberto-Codes/Llama-3_3-Nemotron-Super-49B-v1_5-sensitivity-maps) |
 | Evidence | [Evidence ledger](https://github.com/Alberto-Codes/vramfit/blob/main/docs/explanation/evaluating-packed-models.md), data points fifteen, sixteen, and twenty. [Card ledger](https://github.com/Alberto-Codes/vramfit/blob/main/publication/model-card/card-ledger.md) |
 
-Every measured number above comes from one instrument: llama.cpp
-b10172 on the RTX 4090. Perplexity and KL divergence ran on held-out
+The quality measurements used llama.cpp b10172 on the RTX 4090.
+Serving used b10326 with Vulkan on the desktop and CUDA on the headless card.
+The embedding stayed host-mapped. Perplexity and KL divergence ran on held-out
 WikiText-2, with KL against the f16 reference. Damage, perplexity,
 and KL values from other models, maps, calibration sets, or
 instruments do not compare with these
@@ -159,12 +160,17 @@ total 108 KB, and both commands finish in under one second.
 python3 -m venv .venv && . .venv/bin/activate
 pip install vramfit
 
-curl -LO https://huggingface.co/datasets/Alberto-Codes/Llama-3_3-Nemotron-Super-49B-v1_5-sensitivity-maps/resolve/main/sensitivity-64k-kquant-imx-no2-sized.json
-curl -LO https://huggingface.co/nvidia/Llama-3_3-Nemotron-Super-49B-v1_5/resolve/main/config.json
+curl -LO https://huggingface.co/datasets/Alberto-Codes/Llama-3_3-Nemotron-Super-49B-v1_5-sensitivity-maps/resolve/fbc6ab8ca133ae14eaec77fafa4774ee5ab7a6e8/sensitivity-64k-kquant-imx-no2-sized.json
+curl -LO https://huggingface.co/nvidia/Llama-3_3-Nemotron-Super-49B-v1_5/resolve/420ba7d28211abf116b8b103ab700d92619daf98/config.json
 
 vramfit plan sensitivity-64k-kquant-imx-no2-sized.json --vram 24GiB --kv-headroom 3616MiB --out recipe.json
 vramfit capacity recipe.json --model-config config.json --kv-dtype fp8 --context 16384
 ```
+
+With vramfit 0.6.0, change `--kv-dtype fp8` to `--kv-dtype q8_0`.
+The estimated limit drops from 16,482 to 15,512 tokens.
+The q8_0 scales cost 98 MiB at 16,384 tokens. This estimate uses
+predicted weights and a 2 GiB runtime allowance.
 
 The [first-run tutorial](https://github.com/Alberto-Codes/vramfit/blob/main/docs/tutorials/first-run.md) shows the
 expected output of both commands and explains each line. The

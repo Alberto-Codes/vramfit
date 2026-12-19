@@ -66,14 +66,14 @@ def capacity(
         ),
     ] = None,
     kv_dtype: Annotated[
-        str, typer.Option(help="Key-cache dtype: fp16, bf16, or fp8.")
+        str,
+        typer.Option(help="Key-cache dtype (fp16, bf16, fp8, q8_0, q4_0)."),
     ] = "fp16",
     kv_value_dtype: Annotated[
         str | None,
         typer.Option(
-            help="Value-cache dtype, priced apart from the key cache: "
-            "fp16, bf16, or fp8. Default: the --kv-dtype value, which "
-            "then prices both caches."
+            help="Value-cache dtype (fp16, bf16, fp8, q8_0, q4_0). "
+            "Defaults to --kv-dtype."
         ),
     ] = None,
     sequences: Annotated[
@@ -117,6 +117,10 @@ def capacity(
     ] = None,
 ) -> None:
     """Print the capacity readout for a packed recipe.
+
+    The q8_0 and q4_0 caches store 34 and 18 bytes per 32 elements,
+    respectively. Each allocated head must hold complete blocks.
+    These estimates exclude runtime page rounding and kernel checks.
 
     The KV headroom is the card minus the recipe's predicted weight
     bytes, minus ``--overhead``, minus the ``--vision-line`` the

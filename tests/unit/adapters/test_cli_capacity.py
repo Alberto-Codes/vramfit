@@ -487,3 +487,65 @@ def context_tokens(stdout: str) -> int:
         if line.startswith("max context"):
             return int(line.split()[2])
     raise AssertionError(f"no max context line in:\n{stdout}")
+
+
+def test_capacity_49b_q8_0_reports_shortfall(tmp_path: Path) -> None:
+    recipe = save_capacity_recipe(tmp_path, predicted_total_bytes=21_968_270_645)
+    result = runner.invoke(
+        app,
+        [
+            "capacity",
+            str(recipe),
+            "--attn-layers",
+            "49",
+            "--kv-heads",
+            "8",
+            "--head-dim",
+            "128",
+            "--kv-dtype",
+            "q8_0",
+            "--context",
+            "16384",
+        ],
+    )
+    assert result.exit_code == 0, result.stderr
+    assert "KV grows 106624 bytes/token, q8_0" in result.stdout
+    assert context_tokens(result.stdout) == 15_512
+    assert "max sequences         0  (at 16384 tokens)" in result.stdout
+
+
+def test_budget_49b_split_block_caches_report_exact_growth() -> None:
+    result = runner.invoke(
+        app,
+        [
+            "budget",
+            "--attn-layers",
+            "49",
+            "--kv-heads",
+            "8",
+            "--head-dim",
+            "128",
+            "--kv-dtype",
+            "q8_0",
+            "--kv-value-dtype",
+            "q4_0",
+        ],
+    )
+    assert result.exit_code == 0, result.stderr
+    assert "KV grows 81536 bytes/token, q8_0 keys / q4_0 values" in result.stdout
+
+
+@pytest.mark.parametrize("command", ["budget", "capacity"])
+@pytest.mark.parametrize("option", ["--kv-dtype", "--kv-value-dtype"])
+def test_partial_head_blocks_exit_two(
+    command: str, option: str, tmp_path: Path
+) -> None:
+    args = [command]
+    if command == "capacity":
+        args.append(str(save_capacity_recipe(tmp_path)))
+    result = runner.invoke(app, [*args, *SHAPE_OPTIONS, option, "q4_0"])
+    assert result.exit_code == 2
+    assert "q4_0" in result.stderr
+    assert "32" in result.stderr
+    assert "unknown dtype" not in result.stderr
+    assert not result.stdout
