@@ -45,7 +45,7 @@ dependencies = [
 # the plan step stay importable without torch.
 scan = [
     # The floor sits outside the declared range of GHSA-4j2p-28q2-5m79 /
-    # CVE-2026-69112, so uv-secure stays quiet. The vulnerability is
+    # CVE-2026-69112, so the audit stays quiet. The vulnerability is
     # unfixed upstream. 1.15.0 ships the same unchecked join as 1.14.0.
     # This silence is not evidence of safety. The scan meter reaches
     # accelerate through transformers checkpoint loading. A future
@@ -112,16 +112,6 @@ name = "testpypi"
 url = "https://test.pypi.org/simple/"
 publish-url = "https://test.pypi.org/legacy/"
 explicit = true
-
-# --------------------------------------------------------------------------- #
-# uv-secure
-# --------------------------------------------------------------------------- #
-[tool.uv-secure.vulnerability_criteria]
-# The list stays empty. GHSA-4j2p-28q2-5m79 never needed a suppression,
-# and the accelerate floor now sits outside its declared range. Read the
-# Dependency Vulnerabilities note in CONTRIBUTING.md for the evidence.
-ignore_vulnerabilities = []
-allow_unused_ignores = false
 
 # --------------------------------------------------------------------------- #
 # Ruff
@@ -394,7 +384,6 @@ dev = [
     "pytest-randomly>=4.0",
     "ruff>=0.11",
     "ty>=0.0.1a33",
-    "uv-secure>=0.17.0",
     # Runs from the lockfile in both pre-commit and CI. A pinned
     # pre-commit mirror plus a pinned `uvx` call is two versions to
     # keep equal by hand.

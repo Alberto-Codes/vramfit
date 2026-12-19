@@ -40,12 +40,12 @@ jobs:
 
           CONTENTS=$(unzip -l "$WHEEL")
           for UNWANTED in "tests/" "docs/" "scripts/"; do
-            if echo "$CONTENTS" | grep -q "$UNWANTED"; then
+            if grep -q "$UNWANTED" <<< "$CONTENTS"; then
               echo "::error::Wheel contains ${UNWANTED}"
               exit 1
             fi
           done
-          if ! echo "$CONTENTS" | grep -q "vramfit/py.typed"; then
+          if ! grep -q "vramfit/py.typed" <<< "$CONTENTS"; then
             echo "::error::Wheel omits the py.typed marker"
             exit 1
           fi
@@ -65,7 +65,7 @@ jobs:
             echo "::error::Read no unconditional Requires-Dist from the wheel metadata"
             exit 1
           fi
-          if echo "$BASE" | grep -qE 'torch|transformers|accelerate|safetensors|gguf'; then
+          if grep -qE 'torch|transformers|accelerate|safetensors|gguf' <<< "$BASE"; then
             echo "::error::A GPU dependency escaped an extra into the base install (ADR-0005)"
             exit 1
           fi
@@ -98,7 +98,7 @@ jobs:
             # denies the escape hatch below for the whole run. The pattern
             # demands status context so a bare 503 in a byte count or a hash
             # cannot pass a real failure off as infrastructure.
-            if ! echo "$OUTPUT" | grep -qiE 'service unavailable|(http|status)[^0-9]{0,8}503'; then
+            if ! grep -qiE 'service unavailable|(http|status)[^0-9]{0,8}503' <<< "$OUTPUT"; then
               ALL_TRANSIENT=0
             fi
             if [ "$attempt" -lt 5 ]; then

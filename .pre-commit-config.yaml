@@ -54,15 +54,12 @@ repos:
         pass_filenames: false
         files: ^(uv\.lock|pyproject\.toml|uv\.toml)$
 
-      # A `pyproject.toml` edit changes no dependency without also
-      # changing `uv.lock`. Adding it here would run the scanner on a
-      # comment change, and the scanner crashes intermittently (#46).
-      - id: uv-secure
-        name: uv-secure
-        entry: uv run uv-secure
+      - id: uv-audit
+        name: audit dependencies and uv
+        entry: bash scripts/audit.sh
         language: system
         pass_filenames: false
-        files: (^|.*/)(uv\.lock|requirements\.txt)$
+        files: ^(uv\.lock|pyproject\.toml|scripts/audit\.sh)$
 
       - id: ty-check
         name: ty type check

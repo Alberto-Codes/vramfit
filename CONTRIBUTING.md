@@ -33,7 +33,7 @@ and plain issues carry no such label.
 ## Prerequisites
 
 - **Python** >= 3.12
-- **uv** -- [install guide](https://docs.astral.sh/uv/getting-started/installation/)
+- **uv** with `uv audit` (tested with 0.13.6) -- [install guide](https://docs.astral.sh/uv/getting-started/installation/)
 - **git**
 - **pre-commit** -- [install guide](https://pre-commit.com/#install)
 - **CUDA GPU** -- only for `-m gpu` tests; everything else runs on CPU
@@ -80,7 +80,7 @@ Hooks that run on each commit:
 | ruff-check | Python linting |
 | ruff-format | Python code formatting |
 | uv-lock | Lockfile is in sync with pyproject.toml |
-| uv-secure | Known vulnerabilities in the lockfile |
+| uv-audit | Known vulnerabilities in the lockfile and the running uv version |
 | ty | Type checking |
 | pytest | Fast suite: unit + contract (hermetic) |
 | import-linter | Hex layers, domain purity, no heavy ML deps (ADR-0008) |
@@ -214,23 +214,18 @@ enforce it. Settings are not self-documenting, so this note is the record.
 The author of a change to a setting, a secret, or a workflow trigger must
 amend this note in the same PR.
 
-**What it governs.** Two workflows exist: `ci.yml` (`pull_request` and
-`push` on `main`) and `codeql.yml` (`pull_request`, `push`, and a weekly
-`schedule`). Neither workflow references a secret. The repository defines
-no Actions secrets, no Dependabot secrets, no environment secrets, and no
-variables.
+**Verified 2026-12-18 (#623).** CI and CodeQL run on pull requests
+and pushes to main. CodeQL also runs weekly. Neither workflow uses
+the release secret.
 
-**Settings.** Verified 2026-08-10:
-
+- Release Please uses `RELEASE_PLEASE_TOKEN` on pushes to main.
+  The maintainer rotated it on 2026-12-18. A release branch push
+  must trigger the same checks as a contributor push.
+- Publishing a release triggers PyPI publishing. TestPyPI uses a
+  manual dispatch. Both use trusted publishing.
 - The default `GITHUB_TOKEN` is read-only.
-- Actions cannot create or approve pull requests.
-
-Pending, blocked while the repository is private:
-
-- Fork-PR workflow runs require maintainer approval for **all outside
-  collaborators**. GitHub hides this setting on private repositories.
-  The maintainer sets it the day the repository goes public
-  ([#83](https://github.com/Alberto-Codes/vramfit/issues/83)).
+- Actions cannot create or approve pull requests with that token.
+- Fork workflows require approval for all outside collaborators.
 
 **Rules.**
 
@@ -246,42 +241,31 @@ Pending, blocked while the repository is private:
 - The author of a workflow change that needs `pull_request_target` or an
   elevated checkout must amend this note in the same PR.
 
-**Why.** The repository holds no secrets today, so a fork PR has nothing
-to steal. The remaining risk is untrusted code running on shared runners
-under the repository's identity. Public repositories get free standard
-runners, so the exposure is runner abuse (cryptomining, egress), not a
-bill. Approval-for-all closes that risk at the cost of one click per
-fork PR. The `pull_request_target` ban prevents the bug class before it
-can land.
-
-**What fork contributors can expect.** GitHub gives fork PRs no secrets
-and a read-only token. Every job that runs today passes under those
-constraints. Once the repository is public, a maintainer approves each
-fork-PR workflow run before it starts. **Open question:** the CodeQL
-upload from a fork PR is untested here. GitHub documents the fork-PR
-upload path as supported. The job stays skipped while the repository is
-private. One known blemish: `uv-secure` crashes intermittently in CI
-([#46](https://github.com/Alberto-Codes/vramfit/issues/46)). CI retries
-the crash exit code once. Flag a suspected #46 crash on the PR. Do not
-force-push to retrigger.
+**Why.** Fork pull requests run untrusted code on shared runners.
+Keep credentials out of those jobs. Require approval before an outside
+contributor consumes runner time.
 
 ## Dependency Vulnerabilities
 
-CI runs `uv-secure` to scan for known vulnerabilities in the lockfile.
-For the intermittent crash in CI, see
-[#46](https://github.com/Alberto-Codes/vramfit/issues/46) in the CI
-Security Policy section above. If it flags something:
+Run `bash scripts/audit.sh` with the same uv executable you use for
+development. CI and pre-commit run that command. It checks every
+locked dependency group and extra with `uv audit --locked`. A second
+audit checks the running uv version using temporary script metadata.
+Either failure stops the gate.
 
-- **Fix exists?** Upgrade the package: `uv lock --upgrade-package <pkg>`. No suppression needed.
-- **No fix?** Add the specific GHSA/CVE ID to the ignore list in `pyproject.toml` with an inline comment (package, version, description, "No fix available"). `allow_unused_ignores = false` stays set so stale suppressions fail CI and get cleaned up.
+The [upstream scanner](https://github.com/owenlamont/uv-secure#deprecation-notice)
+retired in favor of `uv audit`. Removing it also removes its vulnerable
+orjson dependency (#628). The old crash retry (#46) applied only to
+that scanner.
 
-These two cases are not exhaustive. The note below records a case
-they do not cover.
+Upgrade a vulnerable package with `uv lock --upgrade-package <pkg>`.
+If no fix exists, check whether the dependency can be removed.
+Report unresolved advisories on the tracker. Keep the gate blocking.
 
 **One unfixed advisory the scanner no longer reports.**
 GHSA-4j2p-28q2-5m79 / CVE-2026-69112 declares `accelerate` <= 1.14.0
 affected. The `scan` extra floors `accelerate` at 1.15, which sits
-outside that range, so `uv-secure` is green. The upgrade cleared the
+outside that range, so the audit is green. The upgrade cleared the
 scanner. It did not fix the vulnerability.
 
 Upstream declined the fix and closed PR 4214 on 2026-09-08. `accelerate`
@@ -300,8 +284,7 @@ vramfit reaches `accelerate` transitively. The scan meter calls
 checkpoint from there. A direct call to either entry point is one way
 to move this exposure. A `transformers` upgrade that changes how a
 model loads is another. Read this note in either case. The scanner will
-not warn you. `ignore_vulnerabilities` stays empty, because nothing
-needed suppressing.
+not warn you. The audit needs no exception.
 
 ## Key Constraints
 
