@@ -16,6 +16,10 @@ install. [Getting started](tutorials/getting-started.md) runs the
 full loop on a small model with the GPU extras: scan, plan, validate,
 pack.
 
+The [4090 cache trials](explanation/4090-cache-trials.md) compare
+[budget estimates](explanation/vram-budget.md) with runtime allocations,
+completed requests, latency and task scores.
+
 Design decisions are recorded separately as [ADRs](adr/index.md). Three
 pages anchor the rest: the [glossary](reference/glossary.md) (the
 project's canonical vocabulary — one term per concept),
